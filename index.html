@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Emilia Player</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/jsmediatags@3.9.7/dist/jsmediatags.min.js"></script>
+    <style>
+        *{margin:0;padding:0;box-sizing:border-box;user-select:none}
+        :root{--bg:#0d0d0d;--panel:#181818;--accent:#ffffff;--text:#ffffff;--border:#2c2c2c;--bar-bg:#333}
+        body.light{--bg:#efefef;--panel:#ffffff;--accent:#000000;--text:#000000;--border:#ccc;--bar-bg:#ddd}
+        
+        body{
+            background-color: var(--bg);
+            font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+            color:var(--text);
+            overflow:hidden;
+            padding:20px;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #player{width:400px;background:var(--bg);border:1px solid var(--border);position:absolute;top:20px;left:20px;overflow:hidden;transition:transform 0.2s ease;transform-origin:top left}
+        #player.small{transform:scale(0.7)}
+        #player.drag-over{border-color:var(--accent);box-shadow:0 0 10px var(--accent)}
+        #visualizer{position:absolute;top:0;left:0;width:100%;height:58px;opacity:0.4;pointer-events:none;z-index:1}
+        .top{position:relative;z-index:2;padding:10px;background:transparent;height:58px;cursor:move}
+        .player-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:32px}
+        .marquee{flex:1;overflow:hidden;white-space:nowrap;min-width:0;display:block}
+        .marquee span{display:inline-block;padding-left:100%;animation:marquee 12s linear infinite;font-size:13px;color:var(--text);line-height:32px}
+        @keyframes marquee{from{transform:translateX(0)}to{transform:translateX(-100%)}}
+        .controls{display:flex;align-items:center;gap:8px;height:100%}
+        .controls button{background:none;border:none;color:var(--text);font-size:14px;cursor:pointer;transition:0.2s;min-width:18px;height:100%;display:inline-flex;align-items:center;justify-content:center}
+        .controls button:hover{opacity:0.7}
+        .controls button.active:not(#shuffleBtn):not(#repeatBtn){color:var(--accent)}
+        #shuffleBtn,#repeatBtn{position:relative}
+        #shuffleBtn,#repeatBtn,#shuffleBtn:focus,#repeatBtn:focus,#shuffleBtn:active,#repeatBtn:active{color:var(--text)!important;outline:none!important;background:none!important}
+        .volume-inline{display:flex;align-items:center;width:90px;margin-left:2px;height:100%}
+        #volume{-webkit-appearance:none;width:100%;height:4px;background:var(--bar-bg);border-radius:2px;cursor:pointer;outline:none}
+        #volume::-webkit-slider-thumb{-webkit-appearance:none;width:0;height:0}
+        .time{font-size:11px;margin-top:6px;opacity:0.8;color:var(--text);width:100%;display:block;clear:both}
+        .progress{height:4px;background:var(--bar-bg);width:100%;cursor:pointer;position:relative;z-index:3}
+        .progress-fill{width:0;height:100%;background:var(--accent)}
+        #playlist{display:none;background:var(--panel);border-top:1px solid var(--border);position:relative;z-index:3}
+        .searchbar{padding:8px}.searchbar input{width:100%;padding:8px;background:var(--bg);border:1px solid var(--border);color:var(--text);outline:none}
+        .tracklist{max-height:147px;overflow-y:auto}
+        .track{display:flex;align-items:center;gap:8px;padding:8px;border-bottom:1px solid var(--border);transition:0.2s;cursor:pointer;height:49px}
+        .track:hover{background:rgba(128,128,128,0.1)}.track.active{background:rgba(128,128,128,0.2);border-left:3px solid var(--accent)}
+        .cover{width:32px;height:32px;object-fit:cover;background:var(--bar-bg);border-radius:2px}
+        .track-info{flex:1;overflow:hidden}.track-title{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+        .track-duration{font-size:11px;opacity:0.7;color:var(--text)}
+        .remove{cursor:pointer;color:#999}.remove:hover{color:red}
+        .playlist-buttons{display:flex;justify-content:space-around;padding:8px;border-top:1px solid var(--border)}
+        .playlist-buttons button{background:none;border:none;color:var(--text);cursor:pointer;font-size:16px}
+        .context-menu{position:fixed;width:220px;background:var(--panel);border:1px solid var(--border);display:none;z-index:999;color:var(--text)}
+        .context-menu ul{list-style:none}.context-menu li{padding:10px;cursor:pointer;font-size:14px}
+        .context-menu li:hover{background:var(--bar-bg)}.separator{height:1px;background:var(--border)}
+        .ghost{opacity:.6}
+    </style>
+</head>
+<body class="dark">
+<div id="player">
+    <canvas id="visualizer"></canvas>
+    <div class="top" id="dragZone">
+        <div class="player-row">
+            <div class="marquee"><span id="songTitle">Emilia Player</span></div>
+            <div class="controls">
+                <button id="prevBtn"><i class="fa-solid fa-backward-step"></i></button>
+                <button id="playBtn"><i class="fa-solid fa-play"></i></button>
+                <button id="nextBtn"><i class="fa-solid fa-forward-step"></i></button>
+                <button id="shuffleBtn"><i class="fa-solid fa-shuffle"></i></button>
+                <button id="repeatBtn"><i class="fa-solid fa-repeat"></i></button>
+                <button id="playlistBtn"><i class="fa-solid fa-list"></i></button>
+            </div>
+            <div class="volume-inline">
+                <input type="range" id="volume" min="0" max="1" step=".01" value="1">
+                <span id="volTooltip" style="font-size:9px; margin-left:5px; min-width:25px; color:var(--text);">100%</span>
+            </div>
+        </div>
+        <div class="time" id="time">00:00</div>
+    </div>
+
+    <div class="progress" id="progress">
+        <div class="progress-fill" id="progressFill"></div>
+    </div>
+
+    <div id="playlist">
+        <div class="searchbar"><input type="text" id="searchInput" placeholder="Buscar canción..."></div>
+        <div class="tracklist" id="tracklist"></div>
+        <div class="playlist-buttons">
+            <button id="addBtn" title="Agregar"><i class="fa-solid fa-plus"></i></button>
+            <button id="clearBtn" title="Limpiar"><i class="fa-solid fa-minus"></i></button>
+            <button id="sortBtn" title="Ordenar"><i class="fa-solid fa-arrow-down-1-9"></i></button>
+            <button id="infoBtn" title="Info Vinyl"><i class="fa-solid fa-compact-disc"></i></button>
+        </div>
+    </div>
+</div>
+
+<input type="file" id="fileInput" multiple accept=".mp3,.wav,.aac,.m4a" hidden>
+<audio id="audio" crossorigin="anonymous"></audio>
+
+<div class="context-menu" id="contextMenu">
+    <ul>
+        <li id="themeToggle">Cambiar Tema</li>
+        <li id="opacityToggle">Cambiar Opacidad</li>
+        <li id="scaleToggle">Cambiar Escala</li>
+        <div class="separator"></div>
+        <li id="closePlayer">Cerrar</li>
+    </ul>
+</div>
+
+<script>
+const d=document,audio=d.getElementById("audio"),playBtn=d.getElementById("playBtn"),nextBtn=d.getElementById("nextBtn"),prevBtn=d.getElementById("prevBtn"),shuffleBtn=d.getElementById("shuffleBtn"),repeatBtn=d.getElementById("repeatBtn"),volume=d.getElementById("volume"),volTooltip=d.getElementById("volTooltip"),progress=d.getElementById("progress"),progressFill=d.getElementById("progressFill"),playlistBtn=d.getElementById("playlistBtn"),playlist=d.getElementById("playlist"),addBtn=d.getElementById("addBtn"),clearBtn=d.getElementById("clearBtn"),sortBtn=d.getElementById("sortBtn"),infoBtn=d.getElementById("infoBtn"),fileInput=d.getElementById("fileInput"),tracklist=d.getElementById("tracklist"),songTitle=d.getElementById("songTitle"),time=d.getElementById("time"),player=d.getElementById("player"),contextMenu=d.getElementById("contextMenu"),canvas=d.getElementById("visualizer"),ctx=canvas.getContext("2d"),searchInput=d.getElementById("searchInput");
+let tracks=[],current=0,shuffle=!1,repeat="off",audioCtx,analyser,source,gainNode,dataArray,bufferLength,isFading=!1;
+function initAudioContext(){if(audioCtx)return;audioCtx=new(window.AudioContext||window.webkitAudioContext);analyser=audioCtx.createAnalyser();gainNode=audioCtx.createGain();source=audioCtx.createMediaElementSource(audio);source.connect(analyser);analyser.connect(gainNode);gainNode.connect(audioCtx.destination);analyser.fftSize=256;bufferLength=analyser.frequencyBinCount;dataArray=new Uint8Array(bufferLength);gainNode.gain.setValueAtTime(volume.value,audioCtx.currentTime);resizeCanvas();draw()}
+function fade(t,e,n){if(!audioCtx||isFading)return Promise.resolve();isFading=!0;const c=audioCtx.currentTime;gainNode.gain.setValueAtTime(gainNode.gain.value,c);gainNode.gain.linearRampToValueAtTime(t,c+e);return new Promise(t=>setTimeout(()=>{isFading=!1;n&&n();t()},1e3*e))}
+function formatTime(t){if(isNaN(t))return"00:00";let e=Math.floor(t/60),n=Math.floor(t%60);return`${String(e).padStart(2,"0")}:${String(n).padStart(2,"0")}`}
+function renderPlaylist(){tracklist.innerHTML="";tracks.forEach((t,e)=>{const n=d.createElement("div");n.className="track"+(e===current?" active":"");n.setAttribute("draggable","true");const c=t.cover?`<img class="cover" src="${t.cover}">`:`<div class="cover" style="display:flex;align-items:center;justify-content:center;"><i class="fa-solid fa-music"></i></div>`;n.innerHTML=`${c}<div class="track-info"><div class="track-title">${e+1}. ${t.artist} - ${t.title}</div><div class="track-duration">${t.duration}</div></div><div class="remove"><i class="fa-solid fa-xmark"></i></div>`;n.onclick=()=>switchTrack(e);n.querySelector(".remove").onclick=o=>{o.stopPropagation();tracks.splice(e,1);if(e===current&&tracks.length>0){current=current%tracks.length}else if(e<current){current--}renderPlaylist()};n.addEventListener("dragstart",o=>{o.stopPropagation();o.dataTransfer.setData("text/plain",e);n.classList.add("ghost")});n.addEventListener("dragend",()=>{n.classList.remove("ghost")});n.addEventListener("dragover",t=>t.preventDefault());n.addEventListener("drop",o=>{o.preventDefault();o.stopPropagation();const r=parseInt(o.dataTransfer.getData("text/plain"),10),s=e;if(r!==s){const i=tracks.splice(r,1)[0];tracks.splice(s,0,i);if(current===r){current=s}else if(current>r&&current<=s){current--}else if(current<r&&current>=s){current++}renderPlaylist()}});tracklist.appendChild(n)});filtrarCanciones()}
+function filtrarCanciones(){const t=searchInput.value.toLowerCase().trim(),e=tracklist.getElementsByClassName("track");Array.from(e).forEach((e,n)=>{const c=tracks[n];c&&(e.style.display=(`${c.artist} ${c.title}`).toLowerCase().includes(t)?"flex":"none")})}
+searchInput.oninput=filtrarCanciones;
+function switchTrack(t){tracks[t]&&initAudioContext(),fade(0,.3,()=>{current=t;audio.src=tracks[t].url;songTitle.textContent=`${tracks[t].artist} - ${tracks[t].title}`;renderPlaylist();audio.play().then(()=>{fade(volume.value,.3);playBtn.innerHTML='<i class="fa-solid fa-pause"></i>'}).catch(()=>{playBtn.innerHTML='<i class="fa-solid fa-play"></i>'})})}
+function togglePlay(){audio.src&&(initAudioContext(),audio.paused?(audio.play(),fade(volume.value,.3),playBtn.innerHTML='<i class="fa-solid fa-pause"></i>'):fade(0,.3,()=>{audio.pause();playBtn.innerHTML='<i class="fa-solid fa-play"></i>'}))}
+playBtn.onclick=togglePlay;
+nextBtn.onclick=()=>{if(shuffle&&tracks.length>1){let t;do{t=Math.floor(Math.random()*tracks.length)}while(t===current);switchTrack(t)}else tracks.length>0&&switchTrack((current+1)%tracks.length)};
+prevBtn.onclick=()=>{tracks.length>0&&switchTrack((current-1+tracks.length)%tracks.length)};
+shuffleBtn.onclick=()=>{shuffle=!shuffle};
+repeatBtn.onclick=()=>{"off"===repeat?(repeat="all",repeatBtn.innerHTML='<i class="fa-solid fa-repeat"></i>'):"all"===repeat?(repeat="one",repeatBtn.innerHTML='<i class="fa-solid fa-repeat"></i><span style="font-size:8px;position:absolute;bottom:-2px;right:-2px;color:var(--text)!important;line-height:1;font-weight:bold;">1</span>'):(repeat="off",repeatBtn.innerHTML='<i class="fa-solid fa-repeat"></i>')};
+sortBtn.onclick=()=>{tracks.sort((t,e)=>{const a=parseInt(t.fileName.match(/\d+/))||0,b=parseInt(e.fileName.match(/\d+/))||0;return a!==b?a-b:t.title.localeCompare(e.title)});renderPlaylist()};
+infoBtn.onclick=async()=>{if(0===tracks.length)return;const t=songTitle.textContent;songTitle.textContent="Buscando metadatos...";for(let e of tracks){if(!e.artist||"Artista Desconocido"===e.artist||e.title.includes(".mp3")||e.title===e.fileName){let t=e.fileName.replace(/\.[^/.]+$/,"").replace(/^\d+[\s.\-_]*/,"");t.includes("-")?(e.artist=t.split("-")[0].trim(),e.title=t.split("-")[1].trim()):(e.artist="Artista Desconocido",e.title=t.trim())}const n=t=>t.replace(/\s*[\(\[][^)]*[\)\]]/g,"").replace(/\b(lyric|lyrics|official|video|audio|remix|hd|4k|ft|feat)\b/gi,"").replace(/\s+/g," ").trim();let c= "Artista Desconocido"!==e.artist?n(e.artist):"",o=n(e.title);try{let t=await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(c?`${c} ${o}`:o)}&media=music&limit=1`);if(t.ok){let t=await t.json();if(t&&t.results&&t.results.length>0){let n=t.results[0];e.title=n.trackName||e.title;e.artist=n.artistName||e.artist;!e.cover&&n.artworkUrl100&&(e.cover=n.artworkUrl100.replace("100x100bb.jpg","300x300bb.jpg"))}}}catch(t){console.error("Fallo general en iTunes API:",t)}}renderPlaylist();songTitle.textContent=tracks[current]?`${tracks[current].artist} - ${tracks[current].title}`:t};
+audio.onended=()=>{"one"===repeat?audio.play():nextBtn.onclick()};
+function updateVolumeStyle(){const t=100*volume.value,e=getComputedStyle(d.body).getPropertyValue('--accent').trim();volume.style.background=`linear-gradient(to right, ${e} ${t}%, var(--bar-bg) ${t}%)`}
+volume.oninput=()=>{audio.volume=volume.value;volTooltip.textContent=Math.round(100*volume.value)+"%";audioCtx&&!isFading&&gainNode.gain.setValueAtTime(volume.value,audioCtx.currentTime);updateVolumeStyle()};
+audio.ontimeupdate=()=>{audio.duration&&(progressFill.style.width=audio.currentTime/audio.duration*100+"%",time.textContent=formatTime(audio.currentTime))};
+progress.onclick=t=>{const e=progress.getBoundingClientRect();audio.currentTime=(t.clientX-e.left)/e.width*audio.duration};
+playlistBtn.onclick=()=>{"block"===playlist.style.display?playlist.style.display="none":(playlist.style.display="block",resizeCanvas())};
+addBtn.onclick=()=>fileInput.click();
+function handleFiles(t){let e=0===tracks.length;[...t].forEach(t=>{const n=URL.createObjectURL(t),c=new Audio(n);c.onloadedmetadata=()=>{const o=formatTime(c.duration);jsmediatags.read(t,{onSuccess:r=>{let s=null;const{data:i,format:a}=r.tags.picture||{};if(i){const t=i.reduce((t,e)=>t+String.fromCharCode(e),"");s=`data:${a};base64,${window.btoa(t)}`}tracks.push({url:n,artist:r.tags.artist||"Artista Desconocido",title:r.tags.title||t.name,duration:o,cover:s,fileName:t.name});renderPlaylist();e&&1===tracks.length&&(e=!1,switchTrack(0))},onError:()=>{tracks.push({url:n,artist:"Artista Desconocido",title:t.name,duration:o,cover:null,fileName:t.name});renderPlaylist();e&&1===tracks.length&&(e=!1,switchTrack(0))}})}})}
+fileInput.onchange=t=>handleFiles(t.target.files);
+player.addEventListener("dragover",t=>{t.preventDefault();player.classList.add("drag-over")});
+player.addEventListener("dragleave",()=>{player.classList.remove("drag-over")});
+player.addEventListener("drop",t=>{t.preventDefault();player.classList.remove("drag-over");t.dataTransfer.files.length&&handleFiles(t.dataTransfer.files)});
+window.addEventListener("keydown",t=>{if("INPUT"===t.target.tagName)return;if(" "===t.key){t.preventDefault();togglePlay()}if("ArrowUp"===t.key){t.preventDefault();volume.value=Math.min(1,parseFloat(volume.value)+.05);volume.oninput()}if("ArrowDown"===t.key){t.preventDefault();volume.value=Math.max(0,parseFloat(volume.value)-.05);volume.oninput()}if("ArrowRight"===t.key){t.preventDefault();audio.currentTime=Math.min(audio.duration,audio.currentTime+5)}if("ArrowLeft"===t.key){t.preventDefault();audio.currentTime=Math.max(0,audio.currentTime-5)}if("n"===t.key.toLowerCase())nextBtn.onclick();if("b"===t.key.toLowerCase())prevBtn.onclick()});
+clearBtn.onclick=()=>{tracks=[];audio.pause();audio.src="";shuffle=!1;repeat="off";repeatBtn.innerHTML='<i class="fa-solid fa-repeat"></i>';renderPlaylist();songTitle.textContent="Player"};
+d.addEventListener("contextmenu",t=>{t.preventDefault();contextMenu.style.display="block";contextMenu.style.left=t.pageX+"px";contextMenu.style.top=t.pageY+"px"});
+d.addEventListener("click",()=>{contextMenu.style.display="none"});
+d.getElementById("themeToggle").onclick=t=>{t.stopPropagation();d.body.classList.toggle("light");setTimeout(updateVolumeStyle,10)};
+d.getElementById("opacityToggle").onclick=()=>{player.classList.toggle("ghost")};
+d.getElementById("scaleToggle").onclick=()=>{player.classList.toggle("small");setTimeout(resizeCanvas,250)};
+d.getElementById("closePlayer").onclick=()=>{audio.pause();d.body.innerHTML=""};
+function resizeCanvas(){canvas.width=player.clientWidth;canvas.height=58}
+function draw(){if(!analyser)return;requestAnimationFrame(draw);analyser.getByteFrequencyData(dataArray);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle=getComputedStyle(d.body).getPropertyValue('--accent').trim();const t=Math.floor(.7*bufferLength),e=8,n=e-3,c=canvas.width/2,o=Math.min(t,Math.floor(c/e));for(let r=0;r<o;r++){const t=dataArray[r]/255*canvas.height;ctx.fillRect(c+r*e,canvas.height-t,n,t);ctx.fillRect(c-r*e-e,canvas.height-t,n,t)}}
+window.addEventListener('resize',resizeCanvas);updateVolumeStyle();
+const dragZone=d.getElementById("dragZone");
+let isDragging=!1,startX,startY,initialLeft,initialTop;
+dragZone.addEventListener("mousedown",t=>{if(t.target.closest("button")||t.target.closest(".volume-inline")||t.target.closest("input"))return;isDragging=!0;startX=t.clientX;startY=t.clientY;const e=player.getBoundingClientRect();initialLeft=e.left;initialTop=e.top;d.addEventListener("mousemove",dragMove);d.addEventListener("mouseup",dragEnd)});
+function dragMove(t){if(!isDragging)return;const e=t.clientX-startX,n=t.clientY-startY;player.style.left=(initialLeft+e)+"px";player.style.top=(initialTop+n)+"px"}
+function dragEnd(){isDragging=!1;d.removeEventListener("mousemove",dragMove);d.removeEventListener("mouseup",dragEnd)}
+</script>
+</body>
+</html>
